@@ -31,6 +31,7 @@ export interface ProductImage {
 	isPrimary: boolean;
 	mediaId?: string;
 	r2Key?: string;
+	imageKitFileId?: string;
 	storageKind?: MediaStorageKind;
 }
 
