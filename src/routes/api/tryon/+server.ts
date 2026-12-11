@@ -4,7 +4,28 @@ import { checkD1SchemaReady } from '$lib/server/cloudflare';
 import { recordTryOnJobInDb } from '$lib/server/repositories/productsRepo';
 import { verifySessionOwnsTenant } from '$lib/server/serverStore';
 
-const UPSTREAM_TIMEOUT_MS = 20_000;
+// Wearo documents a synchronous generation request that can take over a minute.
+const UPSTREAM_TIMEOUT_MS = 150_000;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function toDataUri(buffer: ArrayBuffer, mimeType: string): string {
+	const bytes = new Uint8Array(buffer);
+	let binary = '';
+	const chunkSize = 0x8000;
+	for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+		binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+	}
+	return `data:${mimeType};base64,${btoa(binary)}`;
+}
+
+function isPublicHttpsUrl(value: string): boolean {
+	try {
+		const url = new URL(value);
+		return url.protocol === 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname);
+	} catch {
+		return false;
+	}
+}
 
 export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	if (!locals.session) {
@@ -47,7 +68,6 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	}
 
 	const tenantId = locals.session.activeTenantId;
-
 	let formData: FormData;
 	try {
 		formData = await request.formData();
@@ -55,15 +75,14 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		return json(
 			{
 				status: 'failed',
-				messageEn: 'Expected multipart/form-data request containing the customer photo.',
+				messageEn: 'Expected multipart/form-data containing the customer photo.',
 				messageAr: 'يجب إرسال الطلب بصيغة multipart/form-data متضمنًا صورة المستخدم.'
 			},
 			{ status: 400 }
 		);
 	}
 
-	const consentGranted = String(formData.get('consentGranted') ?? '') === 'true';
-	if (!consentGranted) {
+	if (String(formData.get('consentGranted') ?? '') !== 'true') {
 		return json(
 			{
 				status: 'failed',
@@ -82,22 +101,13 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 
 	if (!productId) {
 		return json(
-			{
-				status: 'failed',
-				messageEn: 'Target productId is required.',
-				messageAr: 'معرف المنتج مطلوب.'
-			},
+			{ status: 'failed', messageEn: 'Target productId is required.', messageAr: 'معرف المنتج مطلوب.' },
 			{ status: 400 }
 		);
 	}
-
 	if (!(customerPhoto instanceof Blob)) {
 		return json(
-			{
-				status: 'failed',
-				messageEn: 'Customer photo binary file is missing from request.',
-				messageAr: 'ملف صورة المستخدم مفقود من الطلب.'
-			},
+			{ status: 'failed', messageEn: 'Customer photo binary file is missing.', messageAr: 'ملف صورة المستخدم مفقود.' },
 			{ status: 400 }
 		);
 	}
@@ -105,141 +115,138 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	const photoCheck = await validateUploadedImageBlob(customerPhoto, 'customer photo');
 	if (!photoCheck.ok) {
 		return json(
-			{
-				status: 'failed',
-				messageEn: photoCheck.errorEn,
-				messageAr: photoCheck.errorAr
-			},
+			{ status: 'failed', messageEn: photoCheck.errorEn, messageAr: photoCheck.errorAr },
 			{ status: photoCheck.status }
 		);
 	}
+	if (photoCheck.buffer.byteLength > MAX_IMAGE_BYTES) {
+		return json(
+			{ status: 'failed', messageEn: 'Customer photo exceeds the 8 MB limit.', messageAr: 'حجم صورة المستخدم يتجاوز 8 ميجابايت.' },
+			{ status: 413 }
+		);
+	}
 
-	let garmentCheck:
-		| { ok: true; mimeType: string; buffer: ArrayBuffer }
-		| undefined;
+	let garmentCheck: { ok: true; mimeType: string; buffer: ArrayBuffer } | undefined;
 	if (garmentImage instanceof Blob && garmentImage.size > 0) {
-		const validatedGarment = await validateUploadedImageBlob(garmentImage, 'garment photo');
-		if (!validatedGarment.ok) {
+		const checked = await validateUploadedImageBlob(garmentImage, 'garment photo');
+		if (!checked.ok) {
 			return json(
-				{
-					status: 'failed',
-					messageEn: validatedGarment.errorEn,
-					messageAr: validatedGarment.errorAr
-				},
-				{ status: validatedGarment.status }
+				{ status: 'failed', messageEn: checked.errorEn, messageAr: checked.errorAr },
+				{ status: checked.status }
 			);
 		}
-		garmentCheck = validatedGarment;
+		if (checked.buffer.byteLength > MAX_IMAGE_BYTES) {
+			return json(
+				{ status: 'failed', messageEn: 'Product image exceeds the 8 MB limit.', messageAr: 'حجم صورة المنتج يتجاوز 8 ميجابايت.' },
+				{ status: 413 }
+			);
+		}
+		garmentCheck = checked;
 	}
 
 	const tryOnUrl = platform?.env?.TRYON_API_URL || process.env.TRYON_API_URL;
 	const tryOnKey = platform?.env?.TRYON_API_KEY || process.env.TRYON_API_KEY;
 	const jobId = `job_${crypto.randomUUID().slice(0, 10)}`;
 
-	// Never fabricate AI try-on results when no external provider is configured.
 	if (!tryOnUrl || !tryOnKey) {
 		const db = platform?.env?.DB;
 		if (db && (await checkD1SchemaReady(db))) {
 			await recordTryOnJobInDb(db, {
-				id: jobId,
-				tenantId,
-				productId,
-				status: 'provider_offline',
-				provider: 'unconfigured',
-				consentGranted: true,
+				id: jobId, tenantId, productId, status: 'provider_offline',
+				provider: 'unconfigured', consentGranted: true,
 				errorMessage: 'TRYON_API_URL / TRYON_API_KEY not configured'
 			}).catch(() => undefined);
 		}
-
 		return json(
 			{
 				status: 'provider_offline',
 				code: 'TRYON_PROVIDER_NOT_CONFIGURED',
-				providerName: 'External AI Try-On Provider (Disconnected)',
+				providerName: 'Wearo (Disconnected)',
 				receivedCustomerPhotoBytes: photoCheck.buffer.byteLength,
-				receivedCustomerPhotoMime: photoCheck.mimeType,
-				messageEn:
-					'Customer photo validated on server, but TRYON_API_URL / TRYON_API_KEY are not configured. No synthetic result generated.',
-				messageAr:
-					'تم استلام صورة المستخدم والتحقق منها على الخادم، لكن متغيرات TRYON_API_URL / TRYON_API_KEY غير مضبوطة، ولم يتم توليد أي نتيجة وهمية.'
+				messageEn: 'Wearo credentials are not configured on this Worker.',
+				messageAr: 'إعدادات Wearo غير مضبوطة على Worker.'
 			},
 			{ status: 503 }
 		);
 	}
 
-	const upstreamForm = new FormData();
-	upstreamForm.append('tenant_id', tenantId);
-	upstreamForm.append('product_id', productId);
-	upstreamForm.append('product_name', productName);
-	upstreamForm.append(
-		'customer_photo',
-		new Blob([photoCheck.buffer], { type: photoCheck.mimeType }),
-		customerPhoto instanceof File ? customerPhoto.name : 'customer_photo.jpg'
-	);
-
-	if (garmentCheck) {
-		upstreamForm.append(
-			'garment_image',
-			new Blob([garmentCheck.buffer], { type: garmentCheck.mimeType }),
-			garmentImage instanceof File ? garmentImage.name : 'garment.jpg'
+	if (tryOnUrl !== 'https://api.wearo.io/functions/v1/tryon-api') {
+		return json(
+			{ status: 'failed', messageEn: 'TRYON_API_URL does not match the documented Wearo endpoint.', messageAr: 'رابط Wearo غير مطابق للرابط الرسمي.' },
+			{ status: 500 }
 		);
-	} else if (garmentImageUrl) {
-		upstreamForm.append('garment_image_url', garmentImageUrl);
 	}
+
+	if (!garmentCheck && !isPublicHttpsUrl(garmentImageUrl)) {
+		return json(
+			{ status: 'failed', messageEn: 'A product image file or public HTTPS garmentImageUrl is required.', messageAr: 'يلزم إرسال ملف صورة المنتج أو رابط HTTPS عام للصورة.' },
+			{ status: 400 }
+		);
+	}
+
+	const wearoPayload: Record<string, string> = {
+		userPhoto: toDataUri(photoCheck.buffer, photoCheck.mimeType),
+		productImage: garmentCheck
+			? toDataUri(garmentCheck.buffer, garmentCheck.mimeType)
+			: garmentImageUrl,
+		locale: 'en'
+	};
+	if (productName) wearoPayload.clothingType = productName.slice(0, 80);
 
 	try {
 		const upstream = await fetch(tryOnUrl, {
 			method: 'POST',
 			headers: {
-				Authorization: `Bearer ${tryOnKey}`,
-				'X-Tenant-Id': tenantId
+				'Content-Type': 'application/json',
+				'X-API-Key': tryOnKey
 			},
-			body: upstreamForm,
+			body: JSON.stringify(wearoPayload),
 			signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
 		});
 
-		if (!upstream.ok) {
-			return json(
-				{
-					status: 'failed',
-					messageEn: `Upstream Virtual Try-On provider returned ${upstream.status}.`,
-					messageAr: `أعاد مزود التجربة الافتراضية رمز خطأ ${upstream.status}.`
-				},
-				{ status: 502 }
-			);
+		const responseText = await upstream.text();
+		let result: { success?: boolean; resultUrl?: string; error?: string; errorCode?: string };
+		try {
+			result = JSON.parse(responseText);
+		} catch {
+			result = { error: 'Wearo returned a non-JSON response.' };
 		}
 
-		const result = (await upstream.json()) as { resultImageUrl?: string };
-		if (!result.resultImageUrl) {
+		if (!upstream.ok || result.success !== true || !result.resultUrl) {
+			const safeError = result.error || result.errorCode || `Wearo returned HTTP ${upstream.status}.`;
 			return json(
 				{
 					status: 'failed',
-					messageEn: 'Upstream provider did not return a resultImageUrl.',
-					messageAr: 'لم يرجع مزود الخدمة رابط الصورة الناتجة.'
+					providerName: 'Wearo',
+					providerStatus: upstream.status,
+					providerCode: result.errorCode,
+					messageEn: safeError,
+					messageAr: `فشل Wearo برمز HTTP ${upstream.status}. راجع تفاصيل الخطأ.`
 				},
-				{ status: 502 }
+				{ status: upstream.status === 402 ? 402 : upstream.status === 422 ? 422 : 502 }
 			);
 		}
 
 		return json({
 			status: 'succeeded',
-			providerName: 'Configured VTON Provider',
-			resultImageUrl: result.resultImageUrl,
-			messageEn: 'Virtual Try-On completed.',
-			messageAr: 'اكتملت التجربة الافتراضية.'
+			providerName: 'Wearo',
+			resultImageUrl: result.resultUrl,
+			tryOnId: undefined,
+			messageEn: 'Virtual Try-On completed by Wearo.',
+			messageAr: 'اكتملت تجربة الملابس الافتراضية بواسطة Wearo.'
 		});
 	} catch (err) {
-		const isTimeout =
-			err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+		const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
 		return json(
 			{
 				status: 'failed',
+				providerName: 'Wearo',
 				messageEn: isTimeout
-					? 'External Virtual Try-On API timed out.'
-					: 'Unable to reach external Virtual Try-On API.',
+					? 'Wearo generation exceeded the 150-second upstream timeout.'
+					: 'Unable to reach Wearo API. Check Worker network/runtime logs.',
 				messageAr: isTimeout
-					? 'انتهت مهلة انتظار مزود التجربة الافتراضية الخارجي.'
-					: 'تعذر الوصول إلى خادم التجربة الافتراضية الخارجي.'
+					? 'تجاوز توليد Wearo مهلة الانتظار البالغة 150 ثانية.'
+					: 'تعذر الاتصال بخدمة Wearo. راجع سجلات Worker.'
 			},
 			{ status: isTimeout ? 504 : 502 }
 		);
