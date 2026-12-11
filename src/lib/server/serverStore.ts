@@ -48,7 +48,7 @@ export function validateIncomingProductPayload(
 		if (!img || typeof img.url !== 'string' || img.url.startsWith('data:')) {
 			return {
 				ok: false,
-				error: 'Base64 data URLs are prohibited. Upload binary images via R2 or IndexedDB.'
+				error: 'Base64 data URLs are prohibited. Upload images via ImageKit or use IndexedDB fallback.'
 			};
 		}
 	}
