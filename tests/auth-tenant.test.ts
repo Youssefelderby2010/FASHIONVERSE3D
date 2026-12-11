@@ -10,7 +10,12 @@ import {
 	buildTenantR2Key,
 	isR2KeyAuthorizedForTenants
 } from '$lib/server/cloudflare';
-import { D1SchemaNotMigratedError, listProductsByTenant } from '$lib/server/repositories/productsRepo';
+import {
+	D1SchemaNotMigratedError,
+	decodeImageKitFileId,
+	encodeImageStorageKey,
+	listProductsByTenant
+} from '$lib/server/repositories/productsRepo';
 import type { D1DatabaseLike } from '../src/app.d';
 
 const TEST_SECRET = 'test-secret-key-with-more-than-32-chars!!';
@@ -102,4 +107,13 @@ test('D1 repository surfaces unmigrated schema cleanly without running auto-DDL'
 		() => listProductsByTenant(mockUnmigratedDb, 'tenant_noir_atelier'),
 		(err) => err instanceof D1SchemaNotMigratedError
 	);
+});
+
+
+test('ImageKit file IDs survive D1 persistence using the legacy storage-key column', () => {
+	assert.equal(encodeImageStorageKey({ imageKitFileId: 'ik_file_123' }), 'imagekit:ik_file_123');
+	assert.equal(decodeImageKitFileId('imagekit:ik_file_123'), 'ik_file_123');
+	assert.equal(decodeImageKitFileId('tenants/store/products/item/front.jpg'), undefined);
+	assert.equal(encodeImageStorageKey({ r2Key: 'tenants/store/products/item/front.jpg' }), 'tenants/store/products/item/front.jpg');
+	assert.equal(decodeImageKitFileId('imagekit:'), undefined);
 });
