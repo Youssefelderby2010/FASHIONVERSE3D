@@ -28,8 +28,11 @@ export const DELETE: RequestHandler = async ({ locals, params, platform }) => {
 		if (!locals.session.activeTenantId || !platform?.env?.IMAGEKIT_PRIVATE_KEY) {
 			return json({ deleted: false, error: 'ImageKit is not configured.' }, { status: 503 });
 		}
-		const fileId = key.slice('imagekit/'.length);
-		if (!fileId || fileId.includes('/')) return json({ error: 'Invalid ImageKit file ID.' }, { status: 400 });
+		const parts = key.slice('imagekit/'.length).split('/');
+		const [tenantId, fileId] = parts;
+		if (parts.length !== 2 || tenantId !== locals.session.activeTenantId || !fileId) {
+			return json({ error: 'Forbidden: ImageKit asset does not belong to the active store.' }, { status: 403 });
+		}
 		const response = await fetch(`https://api.imagekit.io/v1/files/${encodeURIComponent(fileId)}`, {
 			method: 'DELETE',
 			headers: { Authorization: `Basic ${btoa(`${platform.env.IMAGEKIT_PRIVATE_KEY}:`)}` }
