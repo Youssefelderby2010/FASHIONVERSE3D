@@ -564,7 +564,7 @@ export async function cleanupOrphanedMediaAsset(
 	}
 	if ('imageKitFileId' in asset && asset.imageKitFileId && typeof fetch !== 'undefined') {
 		try {
-			await fetch(`/api/media/${encodeURI(`imagekit/${asset.imageKitFileId}`)}`, { method: 'DELETE', credentials: 'same-origin' });
+			await fetch(`/api/media/${encodeURI(`imagekit/${tenantId}/${asset.imageKitFileId}`)}`, { method: 'DELETE', credentials: 'same-origin' });
 		} catch { /* Best-effort ImageKit cleanup */ }
 	}
 	if (asset.r2Key && typeof fetch !== 'undefined') {
