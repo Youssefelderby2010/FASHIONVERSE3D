@@ -1,5 +1,4 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { buildTenantR2Key } from '$lib/server/cloudflare';
 import { validateUploadedImageBlob, validateUploadedModelBlob } from '$lib/server/mediaValidation';
 import { verifySessionOwnsTenant } from '$lib/server/serverStore';
 
@@ -59,22 +58,12 @@ export const POST: RequestHandler = async ({ locals, platform, request }) => {
 	if (kind !== 'model3d') return json({ error: 'Unsupported media kind.' }, { status: 400 });
 	const check = await validateUploadedModelBlob(file);
 	if (!check.ok) return json({ error: check.errorEn, errorAr: check.errorAr }, { status: check.status });
-	const r2 = platform?.env?.MEDIA_BUCKET;
-	if (!r2) {
-		return json({
-			storage: 'indexeddb_required',
-			r2Bound: false,
-			message: 'R2 MEDIA_BUCKET is not bound; the 3D model will be kept in browser IndexedDB until R2 is configured.'
-		});
-	}
-	const r2Key = buildTenantR2Key(tenantId, productId, file.name);
-	await r2.put(r2Key, check.buffer, {
-		httpMetadata: { contentType: check.mimeType },
-		customMetadata: { tenantId, uploadedBy: locals.session.userId }
-	});
+
+	// 3D assets remain in browser IndexedDB. ImageKit is reserved for product images.
 	return json({
-		storage: 'r2', r2Bound: true, r2Key,
-		url: `/api/media/${encodeURI(r2Key)}`,
-		contentType: check.mimeType, sizeBytes: check.buffer.byteLength
+		storage: 'indexeddb_required',
+		message: '3D models are stored locally in browser IndexedDB. Server-side R2 storage has been removed.',
+		contentType: check.mimeType,
+		sizeBytes: check.buffer.byteLength
 	}, { status: 201 });
 };

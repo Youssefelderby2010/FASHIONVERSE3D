@@ -7,10 +7,6 @@ export default {
 			DB: {
 				type: 'd1',
 				name: 'fashionverse-db'
-			},
-			MEDIA_BUCKET: {
-				type: 'r2',
-				name: 'fashionverse-media'
 			}
 		}
 	}
