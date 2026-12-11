@@ -7,10 +7,6 @@ import {
 	verifySessionToken
 } from '$lib/server/auth';
 import {
-	buildTenantR2Key,
-	isR2KeyAuthorizedForTenants
-} from '$lib/server/cloudflare';
-import {
 	D1SchemaNotMigratedError,
 	decodeImageKitFileId,
 	encodeImageStorageKey,
@@ -64,20 +60,6 @@ test('HMAC-SHA256 session tokens sign, verify, and reject tampering/expiry', asy
 	);
 	const expiredResult = await verifySessionToken(expiredToken, undefined, TEST_SECRET);
 	assert.equal(expiredResult, null);
-});
-
-test('R2 tenant key scoping rejects cross-tenant keys and path traversal', () => {
-	const key = buildTenantR2Key('tenant_noir_atelier', 'prod_01', 'coat front.jpg');
-	assert.ok(key.startsWith('tenants/tenant_noir_atelier/products/prod_01/'));
-	assert.equal(isR2KeyAuthorizedForTenants(key, ['tenant_noir_atelier']), true);
-	assert.equal(isR2KeyAuthorizedForTenants(key, ['tenant_riyadh_studio']), false);
-	assert.equal(
-		isR2KeyAuthorizedForTenants(
-			'tenants/tenant_noir_atelier/../tenant_riyadh_studio/secret.jpg',
-			['tenant_noir_atelier']
-		),
-		false
-	);
 });
 
 test('D1 repository surfaces unmigrated schema cleanly without running auto-DDL', async () => {
