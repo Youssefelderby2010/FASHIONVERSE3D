@@ -8,6 +8,16 @@ import type {
 	TryOnJobStatus
 } from '$lib/types/fashion';
 
+/** Store ImageKit's remote file ID in the legacy r2_key column without a D1 migration. */
+export function encodeImageStorageKey(image: Pick<ProductImage, 'r2Key' | 'imageKitFileId'>): string {
+	return image.imageKitFileId ? `imagekit:${image.imageKitFileId}` : image.r2Key ?? '';
+}
+
+/** Read ImageKit IDs while keeping existing R2 keys backward compatible. */
+export function decodeImageKitFileId(storageKey: string): string | undefined {
+	return storageKey.startsWith('imagekit:') ? storageKey.slice('imagekit:'.length) || undefined : undefined;
+}
+
 export class D1SchemaNotMigratedError extends Error {
 	constructor(message = 'Cloudflare D1 schema migrations have not been applied yet.') {
 		super(message);
@@ -188,9 +198,7 @@ export async function listProductsByTenant(
 		const imagesByProd = new Map<string, ProductImage[]>();
 		for (const row of imgRes.results ?? []) {
 			const list = imagesByProd.get(row.product_id) ?? [];
-			const imageKitFileId = row.r2_key.startsWith('imagekit:')
-				? row.r2_key.slice('imagekit:'.length)
-				: undefined;
+			const imageKitFileId = decodeImageKitFileId(row.r2_key);
 			list.push({
 				id: row.id,
 				viewAngle: row.view_angle,
@@ -335,7 +343,7 @@ export async function saveProductForTenant(
 						tenantId,
 						product.id,
 						img.viewAngle,
-						img.imageKitFileId ? `imagekit:${img.imageKitFileId}` : img.r2Key ?? '',
+						encodeImageStorageKey(img),
 						img.url,
 						img.fileName,
 						img.mimeType,
