@@ -1,18 +1,16 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { buildTenantR2Key } from '$lib/server/cloudflare';
-import {
-	validateUploadedImageBlob,
-	validateUploadedModelBlob
-} from '$lib/server/mediaValidation';
+import { uploadTenantImage } from '$lib/server/imagekit';
+import { validateUploadedImageBlob } from '$lib/server/mediaValidation';
 import { verifySessionOwnsTenant } from '$lib/server/serverStore';
 
 export const POST: RequestHandler = async ({ locals, platform, request }) => {
 	if (!locals.session) {
-		return json({ error: 'Authentication required for media uploads.' }, { status: 401 });
+		return json({ error: 'Authentication required for media uploads.', errorAr: 'سجّل الدخول أولاً لرفع الصور.' }, { status: 401 });
 	}
-	const owns = await verifySessionOwnsTenant(locals.session, locals.session.activeTenantId, platform);
+	const tenantId = locals.session.activeTenantId;
+	const owns = await verifySessionOwnsTenant(locals.session, tenantId, platform);
 	if (!owns) {
-		return json({ error: 'Forbidden: store ownership check failed.' }, { status: 403 });
+		return json({ error: 'Forbidden: store ownership check failed.', errorAr: 'لا تملك صلاحية رفع الصور لهذا المتجر.' }, { status: 403 });
 	}
 
 	let formData: FormData;
@@ -25,57 +23,45 @@ export const POST: RequestHandler = async ({ locals, platform, request }) => {
 	const file = formData.get('file');
 	const kind = String(formData.get('kind') ?? 'image');
 	const productId = String(formData.get('productId') ?? 'draft');
-
 	if (!(file instanceof File)) {
 		return json({ error: 'Missing "file" upload field.' }, { status: 400 });
 	}
 
-	let buffer: ArrayBuffer;
-	let contentType: string;
-
+	// 3D model files remain in browser IndexedDB; ImageKit is used for product photos.
 	if (kind === 'model3d') {
-		const check = await validateUploadedModelBlob(file);
-		if (!check.ok) {
-			return json({ error: check.errorEn, errorAr: check.errorAr }, { status: check.status });
-		}
-		buffer = check.buffer;
-		contentType = check.mimeType;
-	} else {
-		const check = await validateUploadedImageBlob(file, 'product image');
-		if (!check.ok) {
-			return json({ error: check.errorEn, errorAr: check.errorAr }, { status: check.status });
-		}
-		buffer = check.buffer;
-		contentType = check.mimeType;
+		return json({ storage: 'indexeddb_required', message: '3D models are stored locally in IndexedDB.' });
+	}
+	if (kind !== 'image') {
+		return json({ error: 'Unsupported media kind.' }, { status: 400 });
 	}
 
-	const r2 = platform?.env?.MEDIA_BUCKET;
-	if (!r2) {
+	const check = await validateUploadedImageBlob(file, 'product image');
+	if (!check.ok) {
+		return json({ error: check.errorEn, errorAr: check.errorAr }, { status: check.status });
+	}
+
+	const privateKey = platform?.env?.IMAGEKIT_PRIVATE_KEY;
+	if (!privateKey) {
 		return json({
-			storage: 'indexeddb_required',
-			r2Bound: false,
-			message: 'Cloudflare R2 MEDIA_BUCKET is not bound; client should persist binary in IndexedDB.'
-		});
+			error: 'ImageKit is not configured. Add IMAGEKIT_PRIVATE_KEY to the Cloudflare Worker secrets.',
+			errorAr: 'ImageKit غير مُعدّ بعد. أضف IMAGEKIT_PRIVATE_KEY إلى أسرار Cloudflare Worker.'
+		}, { status: 503 });
 	}
 
-	const r2Key = buildTenantR2Key(locals.session.activeTenantId, productId, file.name);
-	await r2.put(r2Key, buffer, {
-		httpMetadata: { contentType },
-		customMetadata: {
-			tenantId: locals.session.activeTenantId,
-			uploadedBy: locals.session.userId
-		}
-	});
-
-	return json(
-		{
-			storage: 'r2',
-			r2Bound: true,
-			r2Key,
-			url: `/api/media/${encodeURI(r2Key)}`,
-			contentType,
-			sizeBytes: buffer.byteLength
-		},
-		{ status: 201 }
-	);
+	try {
+		const uploaded = await uploadTenantImage(privateKey, file, tenantId, productId);
+		return json({
+			storage: 'imagekit',
+			imageKitFileId: uploaded.fileId,
+			url: uploaded.url,
+			fileName: uploaded.name,
+			contentType: check.mimeType,
+			sizeBytes: uploaded.size
+		}, { status: 201 });
+	} catch (error) {
+		return json({
+			error: error instanceof Error ? error.message : 'ImageKit upload failed.',
+			errorAr: 'فشل رفع الصورة إلى ImageKit. حاول مرة أخرى.'
+		}, { status: 502 });
+	}
 };
