@@ -25,6 +25,7 @@ declare global {
 				TRYON_API_URL?: string;
 				TRYON_API_KEY?: string;
 				GEMINI_API_KEY?: string;
+				IMAGEKIT_PRIVATE_KEY?: string;
 			};
 			context?: {
 				waitUntil(promise: Promise<unknown>): void;
