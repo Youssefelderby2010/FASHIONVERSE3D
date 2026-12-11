@@ -258,7 +258,7 @@ async function tryUploadToServerR2(
 	file: File,
 	kind: 'image' | 'model3d',
 	productIdHint = 'draft'
-): Promise<{ uploaded: true; r2Key: string; url: string } | { uploaded: false; error?: string }> {
+): Promise<{ uploaded: true; r2Key?: string; imageKitFileId?: string; url: string } | { uploaded: false; error?: string }> {
 	if (typeof fetch === 'undefined') return { uploaded: false };
 	try {
 		const fd = new FormData();
@@ -273,8 +273,11 @@ async function tryUploadToServerR2(
 		});
 
 		if (res.status === 201) {
-			const data = (await res.json()) as { r2Key?: string; url?: string };
-			if (data.r2Key && data.url) {
+			const data = (await res.json()) as { r2Key?: string; imageKitFileId?: string; url?: string; storage?: string };
+			if (data.url && kind === 'image' && data.storage === 'imagekit' && data.imageKitFileId) {
+				return { uploaded: true, imageKitFileId: data.imageKitFileId, url: data.url };
+			}
+			if (data.r2Key && data.url && data.storage === 'r2') {
 				return { uploaded: true, r2Key: data.r2Key, url: data.url };
 			}
 		}
@@ -369,14 +372,15 @@ export async function validateAndPersistImageFile(
 				id: imageId,
 				viewAngle,
 				url: r2Upload.url,
-				r2Key: r2Upload.r2Key,
+				...(r2Upload.r2Key ? { r2Key: r2Upload.r2Key } : {}),
+				...(r2Upload.imageKitFileId ? { imageKitFileId: r2Upload.imageKitFileId } : {}),
 				fileName: file.name,
 				mimeType: file.type as ProductImage['mimeType'],
 				sizeBytes: file.size,
 				width: dimensions.width || undefined,
 				height: dimensions.height || undefined,
 				isPrimary,
-				storageKind: 'r2'
+				storageKind: r2Upload.imageKitFileId ? 'static' : 'r2'
 			}
 		};
 	}
@@ -557,6 +561,11 @@ export async function cleanupOrphanedMediaAsset(
 		} catch {
 			// Best-effort cleanup
 		}
+	}
+	if ('imageKitFileId' in asset && asset.imageKitFileId && typeof fetch !== 'undefined') {
+		try {
+			await fetch(`/api/media/${encodeURI(`imagekit/${asset.imageKitFileId}`)}`, { method: 'DELETE', credentials: 'same-origin' });
+		} catch { /* Best-effort ImageKit cleanup */ }
 	}
 	if (asset.r2Key && typeof fetch !== 'undefined') {
 		try {
