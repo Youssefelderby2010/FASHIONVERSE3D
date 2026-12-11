@@ -365,7 +365,7 @@
 						{appStore.locale === 'ar' ? currentJob.messageAr : currentJob.messageEn}
 					</p>
 					<div class="rounded-lg border border-white/10 bg-[#101322] p-3 text-[11px] font-mono text-[#9b9ab0]">
-						Endpoint: POST /api/tryon (multipart/form-data) -> 503 TRYON_PROVIDER_NOT_CONFIGURED
+						Endpoint: POST /api/tryon -> Wearo Direct API (JSON) -> resultUrl
 					</div>
 				</div>
 			{:else if currentJob.status === 'failed'}
