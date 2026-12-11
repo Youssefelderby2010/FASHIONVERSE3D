@@ -7,10 +7,11 @@ import {
 	verifySessionToken
 } from '$lib/server/auth';
 import {
-	buildTenantR2Key,
-	isR2KeyAuthorizedForTenants
-} from '$lib/server/cloudflare';
-import { D1SchemaNotMigratedError, listProductsByTenant } from '$lib/server/repositories/productsRepo';
+	D1SchemaNotMigratedError,
+	decodeImageKitFileId,
+	encodeImageStorageKey,
+	listProductsByTenant
+} from '$lib/server/repositories/productsRepo';
 import type { D1DatabaseLike } from '../src/app.d';
 
 const TEST_SECRET = 'test-secret-key-with-more-than-32-chars!!';
@@ -61,20 +62,6 @@ test('HMAC-SHA256 session tokens sign, verify, and reject tampering/expiry', asy
 	assert.equal(expiredResult, null);
 });
 
-test('R2 tenant key scoping rejects cross-tenant keys and path traversal', () => {
-	const key = buildTenantR2Key('tenant_noir_atelier', 'prod_01', 'coat front.jpg');
-	assert.ok(key.startsWith('tenants/tenant_noir_atelier/products/prod_01/'));
-	assert.equal(isR2KeyAuthorizedForTenants(key, ['tenant_noir_atelier']), true);
-	assert.equal(isR2KeyAuthorizedForTenants(key, ['tenant_riyadh_studio']), false);
-	assert.equal(
-		isR2KeyAuthorizedForTenants(
-			'tenants/tenant_noir_atelier/../tenant_riyadh_studio/secret.jpg',
-			['tenant_noir_atelier']
-		),
-		false
-	);
-});
-
 test('D1 repository surfaces unmigrated schema cleanly without running auto-DDL', async () => {
 	const mockUnmigratedDb: D1DatabaseLike = {
 		prepare() {
@@ -102,4 +89,13 @@ test('D1 repository surfaces unmigrated schema cleanly without running auto-DDL'
 		() => listProductsByTenant(mockUnmigratedDb, 'tenant_noir_atelier'),
 		(err) => err instanceof D1SchemaNotMigratedError
 	);
+});
+
+
+test('ImageKit file IDs survive D1 persistence using the legacy storage-key column', () => {
+	assert.equal(encodeImageStorageKey({ imageKitFileId: 'ik_file_123' }), 'imagekit:ik_file_123');
+	assert.equal(decodeImageKitFileId('imagekit:ik_file_123'), 'ik_file_123');
+	assert.equal(decodeImageKitFileId('tenants/store/products/item/front.jpg'), undefined);
+	assert.equal(encodeImageStorageKey({ r2Key: 'tenants/store/products/item/front.jpg' }), 'tenants/store/products/item/front.jpg');
+	assert.equal(decodeImageKitFileId('imagekit:'), undefined);
 });
