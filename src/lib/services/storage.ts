@@ -31,7 +31,7 @@ export function getTenantStorageKey(
 function serializeImageForLocalStorage(img: ProductImage): ProductImage {
 	if (img.url.startsWith('data:')) {
 		throw new StorageQuotaError(
-			'Base64 data URLs are blocked from localStorage. Store images in IndexedDB or Cloudflare R2.',
+			'Base64 data URLs are blocked from localStorage. Store images in IndexedDB or ImageKit.',
 			'يُمنع حفظ الصور بصيغة Base64 داخل localStorage. استخدم IndexedDB أو Cloudflare R2.'
 		);
 	}
@@ -49,7 +49,7 @@ function serializeModelForLocalStorage(model: Model3DAsset | null): Model3DAsset
 	if (!model) return null;
 	if (model.url.startsWith('data:')) {
 		throw new StorageQuotaError(
-			'Base64 3D models are blocked from localStorage. Store GLB blobs in IndexedDB or Cloudflare R2.',
+			'Base64 3D models are blocked from localStorage. Store GLB blobs in IndexedDB or ImageKit.',
 			'يُمنع حفظ ملفات 3D بصيغة Base64 داخل localStorage.'
 		);
 	}
@@ -254,32 +254,34 @@ export async function hydrateDraftMediaUrls(
 	};
 }
 
-async function tryUploadToServerR2(
+async function tryUploadToServerImageKit(
 	file: File,
-	kind: 'image' | 'model3d',
 	productIdHint = 'draft'
-): Promise<{ uploaded: true; r2Key: string; url: string } | { uploaded: false; error?: string }> {
+): Promise<{ uploaded: true; imageKitFileId: string; url: string } | { uploaded: false; error?: string }> {
 	if (typeof fetch === 'undefined') return { uploaded: false };
 	try {
 		const fd = new FormData();
 		fd.append('file', file);
-		fd.append('kind', kind);
+		fd.append('kind', 'image');
 		fd.append('productId', productIdHint);
-
 		const res = await fetch('/api/media', {
 			method: 'POST',
 			credentials: 'same-origin',
 			body: fd
 		});
-
-		if (res.status === 201) {
-			const data = (await res.json()) as { r2Key?: string; url?: string };
-			if (data.r2Key && data.url) {
-				return { uploaded: true, r2Key: data.r2Key, url: data.url };
-			}
+		const data = (await res.json().catch(() => ({}))) as {
+			imageKitFileId?: string;
+			url?: string;
+			error?: string;
+			errorAr?: string;
+		};
+		if (res.status === 201 && data.imageKitFileId && data.url) {
+			return { uploaded: true, imageKitFileId: data.imageKitFileId, url: data.url };
 		}
+		if (!res.ok) return { uploaded: false, error: data.errorAr || data.error || 'ImageKit upload failed.' };
 		return { uploaded: false };
 	} catch {
+		// Network unavailable: local IndexedDB remains a safe offline fallback.
 		return { uploaded: false };
 	}
 }
@@ -359,25 +361,32 @@ export async function validateAndPersistImageFile(
 		};
 	}
 
-	// Prefer Cloudflare R2 upload when authenticated & bucket bound; fallback to IndexedDB locally
-	const r2Upload = await tryUploadToServerR2(file, 'image', options?.productIdHint);
-	if (r2Upload.uploaded) {
+	// Upload authenticated product photos to ImageKit; use IndexedDB only when offline.
+	const imageKitUpload = await tryUploadToServerImageKit(file, options?.productIdHint);
+	if (imageKitUpload.uploaded) {
 		return {
 			ok: true,
 			file,
 			image: {
 				id: imageId,
 				viewAngle,
-				url: r2Upload.url,
-				r2Key: r2Upload.r2Key,
+				url: imageKitUpload.url,
+				imageKitFileId: imageKitUpload.imageKitFileId,
 				fileName: file.name,
 				mimeType: file.type as ProductImage['mimeType'],
 				sizeBytes: file.size,
 				width: dimensions.width || undefined,
 				height: dimensions.height || undefined,
 				isPrimary,
-				storageKind: 'r2'
+				storageKind: 'imagekit'
 			}
+		};
+	}
+	if (imageKitUpload.error) {
+		return {
+			ok: false,
+			errorEn: imageKitUpload.error,
+			errorAr: imageKitUpload.error
 		};
 	}
 
@@ -466,22 +475,7 @@ export async function validateAndPersistModelAsset(
 	}
 
 	const modelId = `m3d_${crypto.randomUUID().slice(0, 8)}`;
-	const r2Upload = await tryUploadToServerR2(file, 'model3d', options?.productIdHint);
-	if (r2Upload.uploaded) {
-		return {
-			ok: true,
-			asset: {
-				id: modelId,
-				fileName: file.name,
-				url: r2Upload.url,
-				r2Key: r2Upload.r2Key,
-				format,
-				sizeBytes: file.size,
-				storageKind: 'r2',
-				ready: true
-			}
-		};
-	}
+	// Keep GLB/glTF files in IndexedDB; ImageKit is reserved for product photos.
 
 	const mediaId = `med3d_${crypto.randomUUID().slice(0, 12)}`;
 	try {
@@ -547,7 +541,7 @@ export async function loadImageBlobForUpload(
 }
 
 export async function cleanupOrphanedMediaAsset(
-	asset: { mediaId?: string; r2Key?: string; url: string },
+	asset: { mediaId?: string; r2Key?: string; imageKitFileId?: string; url: string },
 	tenantId: string
 ): Promise<void> {
 	const mediaId = extractMediaId(asset.url, asset.mediaId);
@@ -556,6 +550,16 @@ export async function cleanupOrphanedMediaAsset(
 			await deleteMediaRecord(mediaId, tenantId);
 		} catch {
 			// Best-effort cleanup
+		}
+	}
+	if (asset.imageKitFileId && typeof fetch !== 'undefined') {
+		try {
+			await fetch(`/api/media/imagekit/${encodeURIComponent(asset.imageKitFileId)}`, {
+				method: 'DELETE',
+				credentials: 'same-origin'
+			});
+		} catch {
+			// Best-effort ImageKit cleanup
 		}
 	}
 	if (asset.r2Key && typeof fetch !== 'undefined') {
