@@ -25,6 +25,7 @@ export async function inspectCloudflarePlatform(
 ): Promise<CloudflareBindingsStatus> {
 	const db: D1DatabaseLike | undefined = platform?.env?.DB;
 	const r2: R2BucketLike | undefined = platform?.env?.MEDIA_BUCKET;
+	const imageKitReady = Boolean(platform?.env?.IMAGEKIT_PRIVATE_KEY && platform?.env?.IMAGEKIT_URL_ENDPOINT);
 	const tryOnUrl = platform?.env?.TRYON_API_URL || process.env.TRYON_API_URL;
 	const tryOnKey = platform?.env?.TRYON_API_KEY || process.env.TRYON_API_KEY;
 
@@ -39,7 +40,7 @@ export async function inspectCloudflarePlatform(
 		r2Connected,
 		tryOnApiConnected,
 		runtimeMode:
-			d1Connected && d1SchemaReady && r2Connected ? 'cloudflare-bindings' : 'phase1-local-demo'
+			d1Connected && d1SchemaReady && (r2Connected || imageKitReady) ? 'cloudflare-bindings' : 'phase1-local-demo'
 	};
 }
 
