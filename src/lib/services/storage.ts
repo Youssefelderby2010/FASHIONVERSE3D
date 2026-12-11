@@ -380,7 +380,7 @@ export async function validateAndPersistImageFile(
 				width: dimensions.width || undefined,
 				height: dimensions.height || undefined,
 				isPrimary,
-				storageKind: r2Upload.imageKitFileId ? 'static' : 'r2'
+				storageKind: r2Upload.imageKitFileId ? 'imagekit' : 'r2'
 			}
 		};
 	}
