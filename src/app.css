@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@theme {
+	--font-display: "Outfit", "Cairo", sans-serif;
+	--font-sans: "Plus Jakarta Sans", "Cairo", sans-serif;
+	--font-mono: "JetBrains Mono", monospace;
+}
+
+:root {
+	color-scheme: dark;
+	--fv-bg: #06070d;
+	--fv-surface: #0d0f1a;
+	--fv-surface-elevated: #141728;
+	--fv-border: rgba(167, 139, 250, 0.14);
+	--fv-border-subtle: rgba(255, 255, 255, 0.08);
+	--fv-text: #f3f2f8;
+	--fv-text-muted: #9b9ab0;
+	--fv-accent: #7c3aed;
+	--fv-accent-bright: #a855f7;
+}
+
+html,
+body {
+	background-color: var(--fv-bg);
+	color: var(--fv-text);
+	font-family: var(--font-sans);
+	overflow-x: hidden;
+}
+
+[dir="rtl"] body {
+	font-family: "Cairo", "Plus Jakarta Sans", sans-serif;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+	font-family: var(--font-display);
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] .font-display {
+	font-family: "Cairo", "Outfit", sans-serif;
+}
+
+.tabular-nums {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Custom hairline scrollbars without horizontal overflow */
+::-webkit-scrollbar {
+	width: 7px;
+	height: 7px;
+}
+
+::-webkit-scrollbar-track {
+	background: #06070d;
+}
+
+::-webkit-scrollbar-thumb {
+	background: #23263d;
+	border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: #7c3aed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}

@@ -1,0 +1,30 @@
+{
+	"/": [],
+	"/api/auth/session": [
+		"src/routes/api/auth/session/+server.ts"
+	],
+	"/api/health": [
+		"src/routes/api/health/+server.ts"
+	],
+	"/api/media": [
+		"src/routes/api/media/+server.ts"
+	],
+	"/api/media/[...key]": [
+		"src/routes/api/media/[...key]/+server.ts"
+	],
+	"/api/products": [
+		"src/routes/api/products/+server.ts"
+	],
+	"/api/products/[id]": [
+		"src/routes/api/products/[id]/+server.ts"
+	],
+	"/api/tryon": [
+		"src/routes/api/tryon/+server.ts"
+	],
+	"/dashboard": [],
+	"/products/new": [],
+	"/products/[id]/edit": [],
+	"/studio": [],
+	"/try-on": [],
+	"/viewer": []
+}

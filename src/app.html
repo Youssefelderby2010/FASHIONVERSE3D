@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="dark">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<script>
+			(function () {
+				try {
+					var cursor = window;
+					var activeDesc;
+					while (cursor && !activeDesc) {
+						activeDesc = Object.getOwnPropertyDescriptor(cursor, 'fetch');
+						cursor = Object.getPrototypeOf(cursor);
+					}
+					var ownDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+					var isReadOnlyOrGetterOnly =
+						Boolean(activeDesc) && ((activeDesc.get && !activeDesc.set) || activeDesc.writable === false);
+
+					if (isReadOnlyOrGetterOnly && (!ownDesc || ownDesc.configurable)) {
+						var currentFetch =
+							typeof window.fetch === 'function' ? window.fetch.bind(window) : window.fetch;
+						Object.defineProperty(window, 'fetch', {
+							configurable: true,
+							enumerable: activeDesc.enumerable !== false,
+							get: function () {
+								return currentFetch;
+							},
+							set: function (nextFetch) {
+								if (typeof nextFetch === 'function') {
+									currentFetch = nextFetch;
+								}
+							}
+						});
+					}
+				} catch (_err) {
+					// Preserve host fetch if environment marks window.fetch non-configurable
+				}
+			})();
+		</script>
+		<title>FASHIONVERSE 3D — Wear It Before You Buy It</title>
+		<meta
+			name="description"
+			content="Wear It Before You Buy It — Multi-tenant Fashion SaaS with 3D GLB Viewer, AI Fashion Studio, and Virtual Try-On architecture."
+		/>
+		<meta property="og:title" content="FASHIONVERSE 3D" />
+		<meta
+			property="og:description"
+			content="Wear It Before You Buy It — Multi-tenant Fashion SaaS with 3D GLB Viewer, AI Fashion Studio, and Virtual Try-On architecture."
+		/>
+		<meta property="og:type" content="website" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+			rel="stylesheet"
+		/>
+		%sveltekit.head%
+	</head>
+	<body class="bg-[#06070d] text-[#f3f2f8] antialiased selection:bg-[#7c3aed]/35 selection:text-white">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

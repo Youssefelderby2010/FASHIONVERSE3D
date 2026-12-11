@@ -1,0 +1,6 @@
+{
+  "name": "FASHIONVERSE 3D",
+  "description": "Wear It Before You Buy It — Multi-tenant Fashion SaaS with 3D GLB Viewer, AI Fashion Studio, and Virtual Try-On architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
