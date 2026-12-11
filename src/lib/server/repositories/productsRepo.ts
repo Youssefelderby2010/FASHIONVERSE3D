@@ -188,18 +188,21 @@ export async function listProductsByTenant(
 		const imagesByProd = new Map<string, ProductImage[]>();
 		for (const row of imgRes.results ?? []) {
 			const list = imagesByProd.get(row.product_id) ?? [];
+			const imageKitFileId = row.r2_key.startsWith('imagekit:')
+				? row.r2_key.slice('imagekit:'.length)
+				: undefined;
 			list.push({
 				id: row.id,
 				viewAngle: row.view_angle,
 				url: row.url,
-				r2Key: row.r2_key || undefined,
+				...(imageKitFileId ? { imageKitFileId } : { r2Key: row.r2_key || undefined }),
 				fileName: row.file_name,
 				mimeType: row.mime_type,
 				sizeBytes: row.size_bytes,
 				width: row.width ?? undefined,
 				height: row.height ?? undefined,
 				isPrimary: Boolean(row.is_primary),
-				storageKind: row.r2_key ? 'r2' : 'static'
+				storageKind: imageKitFileId ? 'static' : row.r2_key ? 'r2' : 'static'
 			});
 			imagesByProd.set(row.product_id, list);
 		}
@@ -332,7 +335,7 @@ export async function saveProductForTenant(
 						tenantId,
 						product.id,
 						img.viewAngle,
-						img.r2Key ?? '',
+						img.imageKitFileId ? `imagekit:${img.imageKitFileId}` : img.r2Key ?? '',
 						img.url,
 						img.fileName,
 						img.mimeType,
