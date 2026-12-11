@@ -8,7 +8,7 @@ export type ExperienceType = 'virtual_try_on' | '3d_viewer' | 'both';
 
 export type StudioStatus = 'draft' | 'ready_for_api' | 'published';
 
-export type MediaStorageKind = 'static' | 'indexeddb' | 'r2';
+export type MediaStorageKind = 'static' | 'indexeddb' | 'r2' | 'imagekit';
 
 export interface ProductColor {
 	id: string;
@@ -31,6 +31,7 @@ export interface ProductImage {
 	isPrimary: boolean;
 	mediaId?: string;
 	r2Key?: string;
+	imageKitFileId?: string;
 	storageKind?: MediaStorageKind;
 }
 
