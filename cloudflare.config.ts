@@ -1,6 +1,6 @@
 export default {
 	worker: {
-		name: 'fashionverse-3d',
+		name: 'fashionverse3',
 		compatibilityDate: '2026-06-01',
 		compatibilityFlags: ['nodejs_compat'],
 		env: {
