@@ -210,7 +210,7 @@ export async function listProductsByTenant(
 				width: row.width ?? undefined,
 				height: row.height ?? undefined,
 				isPrimary: Boolean(row.is_primary),
-				storageKind: imageKitFileId ? 'static' : row.r2_key ? 'r2' : 'static'
+				storageKind: imageKitFileId ? 'imagekit' : row.r2_key ? 'r2' : 'static'
 			});
 			imagesByProd.set(row.product_id, list);
 		}
